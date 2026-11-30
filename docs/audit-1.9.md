@@ -1,6 +1,6 @@
 # Dependency audit 1.9
 
-`npm audit` went from 49 findings (5 critical, 27 high) to 10 (2 critical, 7 moderate, 1 low). Every change is its own commit on
+`npm audit` went from 49 findings (5 critical, 27 high) to 3 (2 moderate, 1 low). Every change is its own commit on
 `fix/audit1.9`; no `npm audit fix` was used. Test baseline before and after: 674 passing and the two
 known failures (see below); the 6 tests of `extractZip` were added on top.
 
@@ -25,7 +25,9 @@ against local smoke scripts. Please check them on a real server (Stella dev):
   configured.
 - **Stats page / statistics sending**: the `host` value now includes the port again (`request.host`).
 - CouchDB indexes are suspected to go stale intermittently. If a count or a list looks empty,
-  reload before blaming a change. Nothing touching CouchDB (`nano`, `fastify-couchdb`) was changed.
+  reload before blaming a change.
+- **Everything that talks to CouchDB** (`nano` 7 -> 10, see below): lists, saves and deletes of
+  aims, templates and files, and the aim search. The automated tests cover them against a local CouchDB.
 
 ## Behavior changes
 
@@ -41,6 +43,17 @@ against local smoke scripts. Please check them on a real server (Stella dev):
   upload. File permissions of the archive are no longer restored.
 - `csv-parse` 7, `mariadb` 3, `axios` 1: same calls as before, no code changes needed.
 
+## nano 10 instead of fastify-couchdb
+
+`fastify-couchdb` only did `fastify.decorate('couch', nano(options))` and pinned nano 7, which depends on
+the deprecated `request` library. It is removed; `plugins/CouchDB.js` creates the nano 10 connection and
+decorates `fastify.couch` the same way, so the callers are unchanged. nano 11 would need Node 22.
+
+- nano 9+ only returns promises, so the node-style callback call sites (`get`, `view`, `search`)
+  go through a small `nodeback` helper in `plugins/CouchDB.js`.
+- nano 9+ rejects `fetch` with an empty `keys` list (nano 7 returned no rows), which made e.g. the
+  templates of a project without templates hang. `fastify.couch.db.use` returns an empty result for it.
+
 ## Overrides in package.json (JSON has no comments, so they are explained here)
 
 | override | why |
@@ -55,9 +68,6 @@ Remove an override once its parent package ships a fixed version.
 
 ## Still reported by `npm audit`
 
-- `nano` / `request` / `qs` / `tough-cookie` / `uuid` / `form-data` / `cloudant-follow`, all via
-  `fastify-couchdb`. Fixing it means replacing `nano`, whose newer versions drop the callback API
-  used for CouchDB. Needs its own change.
 - `sequelize` -> `uuid`, no fixed release. The advisory is about uuid v3/v5/v6 called with a buffer;
   sequelize only uses v1 and v4.
 - `dcmjs`, low.
