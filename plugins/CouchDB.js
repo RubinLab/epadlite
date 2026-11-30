@@ -28,6 +28,12 @@ const nodeback = (promise, callback) =>
     (err) => callback(err)
   );
 
+// nano 9+ rejects fetch with an empty keys list (older versions returned no rows)
+const fetchDocs = (db, keys, opts) =>
+  Array.isArray(keys) && keys.length === 0
+    ? Promise.resolve({ rows: [] })
+    : db.fetch({ keys }, opts);
+
 async function couchdb(fastify, options) {
   fastify.decorate('init', async () => {
     try {
@@ -884,7 +890,7 @@ async function couchdb(fastify, options) {
           } else {
             const db = fastify.couch.db.use(config.db);
 
-            db.fetch({ keys: body }, { attachments: true }).then(async (data) => {
+            fetchDocs(db, body, { attachments: true }).then(async (data) => {
               const res = [];
               for (let i = 0; i < data.rows.length; i += 1) {
                 // if not found it returns the record with no doc, error: 'not_found'
@@ -1138,7 +1144,7 @@ async function couchdb(fastify, options) {
             { id: 'changes', title: 'Markup_Changes' },
           ];
           const rows = [];
-          const data = await db.fetch({ keys: aimuids }, { attachments: true });
+          const data = await fetchDocs(db, aimuids, { attachments: true });
           if (data.rows.length > 0) {
             for (let i = 0; i < data.rows.length; i += 1) {
               if (!data.rows[i].error) {
@@ -1846,7 +1852,7 @@ async function couchdb(fastify, options) {
     try {
       const db = fastify.couch.db.use(config.db);
       const res = [];
-      db.fetch({ keys: request.body }).then((data) => {
+      fetchDocs(db, request.body).then((data) => {
         data.rows.forEach((item) => {
           // if not found it returns the record with no doc, error: 'not_found'
           if (item.doc) res.push(item.doc.template);
@@ -1910,7 +1916,7 @@ async function couchdb(fastify, options) {
 
           const db = fastify.couch.db.use(config.db);
           const res = [];
-          db.fetch({ keys: ids }).then((data) => {
+          fetchDocs(db, ids).then((data) => {
             if (format === 'summary') {
               data.rows.forEach((item) => {
                 if (item.doc) {
@@ -2000,7 +2006,7 @@ async function couchdb(fastify, options) {
         try {
           const db = fastify.couch.db.use(config.db);
           const filteredIds = [];
-          db.fetch({ keys: ids }).then((data) => {
+          fetchDocs(db, ids).then((data) => {
             data.rows.forEach((item) => {
               if (
                 item &&
@@ -2033,7 +2039,7 @@ async function couchdb(fastify, options) {
           const db = fastify.couch.db.use(config.db);
           const res = [];
           if (format === 'json') {
-            db.fetch({ keys: filteredIds }).then((data) => {
+            fetchDocs(db, filteredIds).then((data) => {
               data.rows.forEach((item) => {
                 if ('doc' in item) res.push(item.doc.fileInfo);
               });
@@ -2472,20 +2478,7 @@ async function couchdb(fastify, options) {
   fastify.log.info(`Using db: ${config.db}`);
   // connect to couchdb. fastify-couchdb was only a wrapper around nano, which pulled in the
   // deprecated request library. nano is used directly and exposed the same way as fastify.couch
-  const couch = nano({ url: options.url });
-  // nano 9+ rejects fetch with an empty keys list (older versions returned no rows),
-  // callers rely on getting an empty result for e.g. a project with no templates
-  const useDb = couch.db.use;
-  couch.db.use = (dbName) => {
-    const db = useDb(dbName);
-    const { fetch } = db;
-    db.fetch = (docNames, ...args) =>
-      docNames && Array.isArray(docNames.keys) && docNames.keys.length === 0
-        ? Promise.resolve({ total_rows: 0, offset: 0, rows: [] })
-        : fetch(docNames, ...args);
-    return db;
-  };
-  fastify.decorate('couch', couch);
+  fastify.decorate('couch', nano({ url: options.url }));
   fastify.after(async () => {
     try {
       await fastify.init();

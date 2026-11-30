@@ -52,7 +52,8 @@ decorates `fastify.couch` the same way, so the callers are unchanged. nano 11 wo
 - nano 9+ only returns promises, so the node-style callback call sites (`get`, `view`, `search`)
   go through a small `nodeback` helper in `plugins/CouchDB.js`.
 - nano 9+ rejects `fetch` with an empty `keys` list (nano 7 returned no rows), which made e.g. the
-  templates of a project without templates hang. `fastify.couch.db.use` returns an empty result for it.
+  templates of a project without templates hang. The `fetchDocs` helper in `plugins/CouchDB.js`
+  returns an empty result for it and is used at the call sites that can get an empty list.
 
 ## Overrides in package.json (JSON has no comments, so they are explained here)
 
