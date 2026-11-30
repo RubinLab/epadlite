@@ -3173,9 +3173,7 @@ async function other(fastify) {
           if (aimuid) {
             try {
               const db = fastify.couch.db.use(config.db);
-              const aimDoc = await new Promise((resolve, reject) =>
-                db.get(aimuid, (err, body) => (err ? reject(err) : resolve(body)))
-              );
+              const aimDoc = await db.get(aimuid);
               const imageAnnotation =
                 aimDoc?.aim?.ImageAnnotationCollection?.imageAnnotations?.ImageAnnotation;
               const ia = Array.isArray(imageAnnotation) ? imageAnnotation[0] : imageAnnotation;

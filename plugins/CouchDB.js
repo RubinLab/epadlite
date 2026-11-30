@@ -1,6 +1,7 @@
 /* eslint-disable no-async-promise-executor */
 /* eslint-disable no-underscore-dangle */
 const fp = require('fastify-plugin');
+const nano = require('nano');
 const fs = require('fs-extra');
 const archiver = require('archiver');
 const atob = require('atob');
@@ -19,6 +20,13 @@ const {
   UnauthenticatedError,
 } = require('../utils/EpadErrors');
 const EpadNotification = require('../utils/EpadNotification');
+
+// nano 9+ only returns promises. This keeps the node-style callback call sites working
+const nodeback = (promise, callback) =>
+  promise.then(
+    (res) => callback(null, res),
+    (err) => callback(err)
+  );
 
 async function couchdb(fastify, options) {
   fastify.decorate('init', async () => {
@@ -463,7 +471,7 @@ async function couchdb(fastify, options) {
       new Promise(async (resolve, reject) => {
         const projectNameMap = await fastify.getProjectNameMap();
         const dbFilter = { ...searchQry, bookmark };
-        db.search('search', 'aimSearch', dbFilter, async (error, body) => {
+        nodeback(db.search('search', 'aimSearch', dbFilter), async (error, body) => {
           try {
             if (!error) {
               const resObj = { total_rows: body.total_rows, bookmark: body.bookmark };
@@ -1273,7 +1281,7 @@ async function couchdb(fastify, options) {
         sort: '-creation_datetime<string>',
         limit: 200,
       };
-      db.search('search', 'aimSearch', dbFilter, (error, body) => {
+      nodeback(db.search('search', 'aimSearch', dbFilter), (error, body) => {
         if (!error) {
           const aimuids = deletedAims;
           for (let i = 0; i < body.rows.length; i += 1) {
@@ -1525,7 +1533,7 @@ async function couchdb(fastify, options) {
     (aimuid) =>
       new Promise((resolve, reject) => {
         const db = fastify.couch.db.use(config.db);
-        db.get(aimuid, async (error, existing) => {
+        nodeback(db.get(aimuid), async (error, existing) => {
           if (error || !existing) {
             reject(new ResourceNotFoundError('Aim', aimuid));
           }
@@ -1599,15 +1607,13 @@ async function couchdb(fastify, options) {
             else if (format === 'summary') view = 'templates_summary';
           }
           const db = fastify.couch.db.use(config.db);
-          db.view(
-            'instances',
-            view,
-            {
+          nodeback(
+            db.view('instances', view, {
               startkey: [codeValue, '', ''],
               endkey: [`${codeValue}\u9999`, '{}', '{}'],
               reduce: true,
               group_level: 3,
-            },
+            }),
             (error, body) => {
               if (!error) {
                 const res = [];
@@ -1668,7 +1674,7 @@ async function couchdb(fastify, options) {
               ...{ startkey: [type, '', ''], endkey: [`${type}\u9999`, '{}', '{}'] },
             };
           const db = fastify.couch.db.use(config.db);
-          db.view('instances', view, filter, (error, body) => {
+          nodeback(db.view('instances', view, filter), (error, body) => {
             if (!error) {
               const res = [];
               // lets filter only the emit values starting with template type (as view emits 2 for each doc)
@@ -1735,7 +1741,7 @@ async function couchdb(fastify, options) {
           template,
         };
         const db = fastify.couch.db.use(config.db);
-        db.get(couchDoc._id, (error, existing) => {
+        nodeback(db.get(couchDoc._id), (error, existing) => {
           if (!error) {
             couchDoc._rev = existing._rev;
             fastify.log.info(`Updating document for uid ${couchDoc._id}`);
@@ -1757,7 +1763,7 @@ async function couchdb(fastify, options) {
     (params) =>
       new Promise((resolve, reject) => {
         const db = fastify.couch.db.use(config.db);
-        db.get(params.uid, (error, existing) => {
+        nodeback(db.get(params.uid), (error, existing) => {
           if (error) {
             reject(new ResourceNotFoundError('Template', params.uid));
           }
@@ -1969,7 +1975,7 @@ async function couchdb(fastify, options) {
           content_type: '',
         };
         const db = fastify.couch.db.use(config.db);
-        db.get(couchDoc._id, (error, existing) => {
+        nodeback(db.get(couchDoc._id), (error, existing) => {
           if (!error) {
             couchDoc._rev = existing._rev;
             fastify.log.info(`Updating document for file ${couchDoc._id}`);
@@ -2084,14 +2090,12 @@ async function couchdb(fastify, options) {
           const filter = fastify.getFilter(params);
           const view = 'files';
           const db = fastify.couch.db.use(config.db);
-          db.view(
-            'instances',
-            view,
-            {
+          nodeback(
+            db.view('instances', view, {
               ...filter,
               reduce: true,
               group_level: 5,
-            },
+            }),
             (error, body) => {
               if (!error) {
                 const res = [];
@@ -2249,7 +2253,7 @@ async function couchdb(fastify, options) {
     (params) =>
       new Promise((resolve, reject) => {
         const db = fastify.couch.db.use(config.db);
-        db.get(params.filename, (error, existing) => {
+        nodeback(db.get(params.filename), (error, existing) => {
           if (error) {
             reject(new ResourceNotFoundError('File', params.filename));
           }
@@ -2466,13 +2470,22 @@ async function couchdb(fastify, options) {
   );
 
   fastify.log.info(`Using db: ${config.db}`);
-  // register couchdb
-  // disables eslint check as I want this module to be standalone to be (un)pluggable
-  // eslint-disable-next-line global-require
-  fastify.register(require('fastify-couchdb'), {
-    // eslint-disable-line global-require
-    url: options.url,
-  });
+  // connect to couchdb. fastify-couchdb was only a wrapper around nano, which pulled in the
+  // deprecated request library. nano is used directly and exposed the same way as fastify.couch
+  const couch = nano({ url: options.url });
+  // nano 9+ rejects fetch with an empty keys list (older versions returned no rows),
+  // callers rely on getting an empty result for e.g. a project with no templates
+  const useDb = couch.db.use;
+  couch.db.use = (dbName) => {
+    const db = useDb(dbName);
+    const { fetch } = db;
+    db.fetch = (docNames, ...args) =>
+      docNames && Array.isArray(docNames.keys) && docNames.keys.length === 0
+        ? Promise.resolve({ total_rows: 0, offset: 0, rows: [] })
+        : fetch(docNames, ...args);
+    return db;
+  };
+  fastify.decorate('couch', couch);
   fastify.after(async () => {
     try {
       await fastify.init();
