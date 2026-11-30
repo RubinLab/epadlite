@@ -456,14 +456,21 @@ describe('Other Tests', () => {
         .catch((e) => done(e));
     });
 
-    it('should return 500 for an invalid aimuid', (done) => {
+    // since 42a5c3a9 ("guard AIM reads against errors") an AIM that can't be read
+    // doesn't fail the request, name and comment are left empty
+    it('should return 200 with empty name and comment for an invalid aimuid', (done) => {
       chai
         .request(`http://${process.env.host}:${process.env.port}`)
         .put('/exportlinks')
         .query({ outputType: 'json', username: 'admin' })
         .send([{ subject, study: studyUID, aimuid: 'nonexistent-aim-uid' }])
         .then((res) => {
-          expect(res.statusCode).to.equal(500);
+          expect(res.statusCode).to.equal(200);
+          expect(res.body).to.have.lengthOf(1);
+          expect(res.body[0].study_uid).to.equal(studyUID);
+          expect(res.body[0].name).to.equal('');
+          expect(res.body[0].comment).to.equal('');
+          expect(res.body[0].link).to.include('?arg=');
           done();
         })
         .catch((e) => done(e));
