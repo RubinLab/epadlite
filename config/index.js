@@ -152,6 +152,13 @@ if (process.env.CORS_ORIGIN) {
 }
 config.noResume = process.env.NO_RESUME === 'true' || config.noResume || false;
 config.secret = process.env.SECRET || config.secret || undefined;
+// Whether /decryptandgrantaccess and /decryptandadd hand the registered app's api key to the
+// browser (apikey auth for links coming from e.g. Sectra). Defaults to true (legacy behaviour).
+// Set RETURN_API_KEY=false to withhold it; the client then falls back to the normal IdP login.
+config.returnApiKey =
+  process.env.RETURN_API_KEY !== undefined
+    ? process.env.RETURN_API_KEY === 'true'
+    : config.returnApiKey !== false;
 config.precomputeReports = process.env.PRECOMPUTE_REPORTS
   ? JSON.parse(process.env.PRECOMPUTE_REPORTS)
   : config.precomputeReports || [];
