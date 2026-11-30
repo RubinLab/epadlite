@@ -3247,9 +3247,12 @@ async function other(fastify) {
       }
       obj.patientID = obj.patientID || obj.PatientID;
 
-      // get the api key if there is
-      const apiKey = await fastify.getApiKeyWithSecretInternal(config.secret);
-      obj.API_KEY = apiKey;
+      // get the api key if there is, unless configured not to expose it to the browser
+      // (the client then authenticates through the IdP instead)
+      if (config.returnApiKey) {
+        const apiKey = await fastify.getApiKeyWithSecretInternal(config.secret);
+        obj.API_KEY = apiKey;
+      }
 
       if (obj.expiry) {
         const expiryDate = new Date(obj.expiry * 1000);
