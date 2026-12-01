@@ -4,34 +4,33 @@
   "description": "Lightweight ePad Backend",
   "main": "server.js",
   "dependencies": {
-    "@fastify/cors": "^8.2.1",
-    "@fastify/multipart": "^6.0.0",
-    "@fastify/static": "^6.10.1",
-    "@fastify/swagger": "^8.3.1",
+    "@fastify/cors": "^11.4.1",
+    "@fastify/multipart": "^10.1.8",
+    "@fastify/static": "^10.1.10",
+    "@fastify/swagger": "^9.9.3",
     "activedirectory2": "^2.1.0",
     "aimapi": "^0.1.25",
     "archiver": "^5.1.0",
     "atob": "^2.1.2",
-    "axios": "^0.21.4",
+    "axios": "^1.21.1",
     "btoa": "^1.2.1",
     "concat-stream": "^2.0.0",
-    "csv-parse": "^5.4.0",
+    "csv-parse": "^7.0.3",
     "csv-parser": "^3.0.0",
     "csv-writer": "^1.6.0",
-    "dcmjs": "^0.29.11",
+    "dcmjs": "^0.54.3",
     "deep-equal-in-any-order": "^1.0.28",
-    "dockerode": "^3.3.1",
-    "extract-zip": "^2.0.1",
-    "fastify": "^4.17.0",
-    "fastify-couchdb": "^0.2.0",
+    "dockerode": "^5.0.1",
+    "fastify": "^5.12.8",
     "fastify-nodemailer": "^5.0.0",
-    "fastify-plugin": "^4.5.0",
+    "fastify-plugin": "^5.1.0",
     "fs-extra": "^9.0.1",
     "jquery": "^3.6.0",
-    "jsdom": "^17.0.0",
+    "jsdom": "^28.1.0",
     "keycloak-backend": "^3.0.0",
     "lodash": "^4.17.20",
-    "mariadb": "^2.5.2",
+    "mariadb": "^3.5.5",
+    "nano": "^11.0.8",
     "nock": "^13.0.5",
     "node-schedule-tz": "^1.2.1-4",
     "p-queue": "^6.6.2",
@@ -40,22 +39,23 @@
     "swagger-ui-dist": "^4.1.3",
     "to-array-buffer": "^3.2.0",
     "underscore": "^1.12.0",
-    "xmlhttprequest": "^1.8.0"
+    "xmlhttprequest": "^1.8.0",
+    "yauzl": "^3.4.0"
   },
   "devDependencies": {
     "chai": "^4.3.4",
-    "chai-http": "*",
+    "chai-http": "^4.4.0",
     "eslint": "^7.24.0",
     "eslint-config-airbnb-base": "^14.2.1",
     "eslint-config-prettier": "^7.2.0",
     "eslint-plugin-import": "^2.22.1",
     "eslint-plugin-mocha": "^8.1.0",
     "eslint-plugin-prettier": "^3.4.0",
-    "mocha": "^9.1.3",
+    "mocha": "^12.0.3",
     "prettier": "^2.2.1"
   },
   "optionalDependencies": {
-    "dicom-dimse-native": "^1.3.2"
+    "dicom-dimse-native": "^2.6.1"
   },
   "scripts": {
     "start": "node app.js",
@@ -69,5 +69,34 @@
     "aim"
   ],
   "author": "Emel Alkim",
-  "license": "ISC"
+  "license": "ISC",
+  "allowScripts": {
+    "dicom-dimse-native": true,
+    "core-js-pure": false,
+    "protobufjs": false,
+    "ssh2": false,
+    "yarn": false
+  },
+  "overrides": {
+    "nodemailer": "^10.4.0",
+    "sequelize": {
+      "uuid": "^11.1.1"
+    },
+    "glob@7": {
+      "minimatch": "^3.1.5"
+    },
+    "eslint": {
+      "minimatch": "^3.1.5"
+    },
+    "eslint-plugin-import": {
+      "minimatch": "^3.1.5"
+    },
+    "readdir-glob": {
+      "minimatch": "^3.1.5"
+    },
+    "mocha": {
+      "glob": "^14.0.4",
+      "minimatch": "^11.0.5"
+    }
+  }
 }

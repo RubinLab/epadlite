@@ -1,7 +1,6 @@
 /* eslint-disable no-async-promise-executor */
 const fp = require('fastify-plugin');
 const fs = require('fs-extra');
-const extractZip = require('extract-zip');
 const toArrayBuffer = require('to-array-buffer');
 const { default: PQueue } = require('p-queue');
 const path = require('path');
@@ -13,7 +12,6 @@ const axios = require('axios');
 const plist = require('plist');
 const { createOfflineAimSegmentation, Aim } = require('aimapi');
 const crypto = require('crypto');
-const concat = require('concat-stream');
 const ActiveDirectory = require('activedirectory2');
 const util = require('util');
 const { pipeline } = require('stream');
@@ -40,6 +38,7 @@ if (config.auth !== 'external') {
   });
 }
 const EpadNotification = require('../utils/EpadNotification');
+const extractZip = require('../utils/extractZip');
 
 const {
   InternalError,
@@ -93,67 +92,62 @@ async function other(fastify) {
     }
     return errMessagesText;
   });
-  fastify.decorate('saveAimFile', (request, reply) => {
-    // TODO convert to pump usage as saveFile
+  // saves the aim json files of a multipart upload.
+  // fastify-multipart removed the callback style request.multipart(handler, done) after v6,
+  // so the parts are read with request.files() like saveFile does. every part has to be consumed
+  // (toBuffer) before the iterator moves to the next one. a file that is not valid json or can't
+  // be saved is reported as a failed file, it doesn't fail the other files.
+  fastify.decorate('saveAimFile', async (request, reply) => {
     const fileSavePromises = [];
-    function done(err) {
-      if (err) {
-        reply.send(new InternalError('Multipart aim file save', err));
-      } else {
-        Promise.all(fileSavePromises)
-          .then((values) => {
-            let numOfSuccess = 0;
-            let errors = [];
-            for (let i = 0; i < values.length; i += 1) {
-              if (values[i].success) numOfSuccess += 1;
-              errors = errors.concat(values[i].errors);
-            }
-            const errMessagesText = fastify.getCombinedErrorText(errors);
-
-            if (numOfSuccess) {
-              if (errMessagesText) {
-                reply.send(
-                  new InternalError('Aim file(s) saved with errors', new Error(errMessagesText))
-                );
-              } else reply.code(200).send('Aim file(s) saved');
-            } else
-              reply.send(
-                new InternalError('None of the aims is saved', new Error(`errMessagesText`))
-              );
-          })
-          .catch((fileSaveErr) => {
-            reply.send(new InternalError('Aim file(s) save error', fileSaveErr));
-          });
-      }
-    }
-    function handler(field, file, filename) {
-      fileSavePromises.push(
-        new Promise((resolve) => {
-          file.pipe(
-            concat((buf) => {
+    try {
+      // eslint-disable-next-line no-restricted-syntax
+      for await (const part of request.files()) {
+        const { filename } = part;
+        // the part has to be consumed before moving on to the next one
+        const buf = await part.toBuffer();
+        fileSavePromises.push(
+          (async () => {
+            try {
               const jsonBuffer = JSON.parse(buf);
-              fastify
-                .saveAimJsonWithProjectRef(jsonBuffer, request.params, request.epadAuth, filename)
-                .then((res) => {
-                  resolve(res);
-                })
-                .catch((err) => {
-                  // errors.push(new InternalError(`Saving aim ${filename}`, err));
-                  resolve({ success: false, errors: [err] });
-                });
-            }),
-            (err) => {
-              if (err) {
-                // errors.push(new InternalError(`Getting aim json from upload for ${filename}`, err));
-                resolve({ success: false, errors: [err] });
-              }
+              return await fastify.saveAimJsonWithProjectRef(
+                jsonBuffer,
+                request.params,
+                request.epadAuth,
+                filename
+              );
+            } catch (err) {
+              return { success: false, errors: [err] };
             }
-          );
-        })
-      );
+          })()
+        );
+      }
+    } catch (err) {
+      return reply.send(new InternalError('Multipart aim file save', err));
     }
+    try {
+      const values = await Promise.all(fileSavePromises);
+      let numOfSuccess = 0;
+      let errors = [];
+      for (let i = 0; i < values.length; i += 1) {
+        if (values[i].success) numOfSuccess += 1;
+        errors = errors.concat(values[i].errors);
+      }
+      const errMessagesText = fastify.getCombinedErrorText(errors);
 
-    request.multipart(handler, done);
+      if (numOfSuccess) {
+        if (errMessagesText) {
+          return reply.send(
+            new InternalError('Aim file(s) saved with errors', new Error(errMessagesText))
+          );
+        }
+        return reply.code(200).send('Aim file(s) saved');
+      }
+      return reply.send(
+        new InternalError('None of the aims is saved', new Error(`errMessagesText`))
+      );
+    } catch (fileSaveErr) {
+      return reply.send(new InternalError('Aim file(s) save error', fileSaveErr));
+    }
   });
 
   fastify.decorate('saveFile', async (request, reply) => {
@@ -970,8 +964,9 @@ async function other(fastify) {
             else if (typeof result === 'string') {
               fastify.log.info(`Zip file ready in ${result}`);
               // get the protocol and hostname from the request
+              // request.host keeps the port; since fastify 5 request.hostname drops it
               const link = `${config.httpsLink ? 'https' : request.protocol}://${
-                request.hostname
+                request.host
               }${result}`;
               fastify.log.info(`LINK TO DOWNLOAD ZIP ${link}`);
               // send notification and/or email with link
@@ -2640,7 +2635,8 @@ async function other(fastify) {
         {
           username: req.epadAuth.username ? req.epadAuth.username : 'nouser',
           function: 'User Logged In',
-          params: req.hostname,
+          // host with port (fastify 5 request.hostname has no port)
+          params: req.host,
           createdtime: new Date(),
           error: false,
           refresh: false,
@@ -2669,7 +2665,8 @@ async function other(fastify) {
         {
           username: req.epadAuth.username ? req.epadAuth.username : 'nouser',
           function: 'User Logged Out',
-          params: req.hostname,
+          // host with port (fastify 5 request.hostname has no port)
+          params: req.host,
           createdtime: new Date(),
           error: false,
           refresh: false,
@@ -3176,9 +3173,7 @@ async function other(fastify) {
           if (aimuid) {
             try {
               const db = fastify.couch.db.use(config.db);
-              const aimDoc = await new Promise((resolve, reject) =>
-                db.get(aimuid, (err, body) => (err ? reject(err) : resolve(body)))
-              );
+              const aimDoc = await db.get(aimuid);
               const imageAnnotation =
                 aimDoc?.aim?.ImageAnnotationCollection?.imageAnnotations?.ImageAnnotation;
               const ia = Array.isArray(imageAnnotation) ? imageAnnotation[0] : imageAnnotation;
@@ -3218,7 +3213,9 @@ async function other(fastify) {
         reply.send(results);
       } else {
         const text = results
-          .map((r) => [r.study_uid, r.study_desc, r.name, r.comment, r.link].filter(Boolean).join('\t'))
+          .map((r) =>
+            [r.study_uid, r.study_desc, r.name, r.comment, r.link].filter(Boolean).join('\t')
+          )
           .join('\n');
         reply.type('text/plain').send(text);
       }
@@ -3799,8 +3796,10 @@ async function other(fastify) {
   fastify.decorate('responseWrapper', (request, reply, done) => {
     // we have a successful request, lets get the hostname
     // getting the first one, is it better to get the last all the time?
+    // request.host (host:port). fastify 5 request.hostname has no port, which would break the
+    // download links and the host sent with the statistics
     // eslint-disable-next-line no-param-reassign
-    if (fastify.hostname === '') fastify.hostname = request.hostname;
+    if (fastify.hostname === '') fastify.hostname = request.host;
 
     done();
   });

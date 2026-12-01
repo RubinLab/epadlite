@@ -9,7 +9,6 @@ const os = require('os');
 const schedule = require('node-schedule-tz');
 const archiver = require('archiver');
 const toArrayBuffer = require('to-array-buffer');
-const extractZip = require('extract-zip');
 const createCsvWriter = require('csv-writer').createObjectCsvWriter;
 const csv = require('csv-parser');
 const { createOfflineAimSegmentation } = require('aimapi');
@@ -31,13 +30,16 @@ const {
   EpadError,
 } = require('../utils/EpadErrors');
 const EpadNotification = require('../utils/EpadNotification');
+const extractZip = require('../utils/extractZip');
 
 // serializes the project plugin check/creation and queue insert of study triggered plugins. enough as long as pm2 runs 1 instance
 const pqPluginTrigger = new PQueue({ concurrency: 1 });
 // limits the study triggered plugin containers running at the same time
 const pqPluginRun = new PQueue({ concurrency: config.maxConcurrentPlugins });
 
-async function epaddb(fastify, options, done) {
+// async plugin: it must not also take/call the done callback, fastify 5 rejects plugins that mix
+// both styles. the server shuts down in fastify.after below when the db connection fails
+async function epaddb(fastify) {
   const models = {};
 
   fastify.decorate('initMariaDB', async () => {
@@ -15894,7 +15896,6 @@ async function epaddb(fastify, options, done) {
   fastify.after(async () => {
     try {
       await fastify.initMariaDB();
-      done();
     } catch (err) {
       fastify.log.error(`Cannot connect to mariadb (err:${err.message}), shutting down the server`);
       fastify.close();
