@@ -1,6 +1,6 @@
 # Dependency audit 1.9
 
-`npm audit` went from 49 findings (5 critical, 27 high) to 3 (2 moderate, 1 low). Every change is its own commit on
+`npm audit` went from 49 findings (5 critical, 27 high) to 0. Every change is its own commit on
 `fix/audit1.9`; no `npm audit fix` was used. Test baseline before and after: 674 passing and the two
 known failures (see below); the 6 tests of `extractZip` were added on top.
 
@@ -75,7 +75,6 @@ that enforces it: check that `dicom-dimse-native` still loads after a build with
 
 | override | why |
 | --- | --- |
-| `dcmjs` -> `adm-zip` 0.6.1 | dcmjs 0.29 bundles a vulnerable adm-zip; the latest dcmjs needs Node 22 and still bundles a vulnerable one. epadlite does not use adm-zip itself. |
 | `nodemailer` ^10.4.0 | `fastify-nodemailer` 5 depends on nodemailer 6. Only `createTransport`/`sendMail` are used. |
 | `sequelize` -> `uuid` ^11.1.1 | sequelize 6 (latest 6.x) pins uuid 8, which has an advisory with no fixed 8.x. sequelize only calls `require('uuid').v1` / `.v4`, uuid 11 still ships CommonJS. |
 | `glob@7`, `eslint`, `eslint-plugin-import`, `readdir-glob` -> `minimatch` ^3.1.5 | the 3.x line of minimatch has a ReDoS fix (3.1.4+) but these parents pin an older 3.x. Used by `archiver` (runtime, only for a hardcoded glob) and eslint. |
@@ -83,9 +82,28 @@ that enforces it: check that `dicom-dimse-native` still loads after a build with
 
 Remove an override once its parent package ships a fixed version.
 
+## dcmjs 0.29 -> 0.54.3
+
+The advisory (DS/IS value representation validation bypass) is fixed from 0.52, which needs Node 22.13.
+0.54.3 is the last 0.x release, it has no `adm-zip` dependency, so that override is gone. 1.1.0 was not
+used: it is a wrapper around new `@dcmjs-org/*` packages and changes the shape of the naturalized
+datasets (e.g. `ContentCreatorName` becomes an object, `OtherPatientIDs` an array, empty values
+become `null`), which the code reads directly.
+
+Compared on `test/data` with the calls epadlite makes (`readFile`, `naturalizeDataset`,
+`namifyDataset`, `denaturalizeDataset`, `multipartEncode/Decode`), 0.29.13 vs 0.54.3:
+- the segmentation file and the multipart segmentation response give the same result, `_meta` only
+  has extra `_rawValue` entries;
+- `sample2.dcm`: the old version wrote an invalid VR (`xs`) for one tag, the new one writes `SS`;
+- `sample.dcm` (an image): `FieldOfViewDimensions` is read as `[null, null, null]` (old: `[30, 30, 1]`)
+  and `denaturalizeDataset` then throws. The code only denaturalizes segmentation files and only reads
+  other tags (modality, UIDs) of uploaded images, so this was not hit, but nothing in the tests covers it.
+
+Check a segmentation upload, an aim/segmentation download and a plain image upload on the dev server.
+
 ## Still reported by `npm audit`
 
-- `dcmjs`, low.
+Nothing, `npm audit` reports 0 vulnerabilities.
 
 ## Tests
 
