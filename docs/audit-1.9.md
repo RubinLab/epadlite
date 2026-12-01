@@ -61,6 +61,16 @@ needs Node 22 (nano 10 is deprecated), which is why the image is on Node 24.
   templates of a project without templates hang. The `fetchDocs` helper in `plugins/CouchDB.js`
   returns an empty result for it and is used at the call sites that can get an empty list.
 
+## allowScripts (npm 12)
+
+Newer npm versions warn about dependency install scripts that are not listed in `allowScripts`, and
+npm 12 is documented to stop running them unless they are allowed. `package.json` allows
+`dicom-dimse-native` (its install script downloads the prebuilt binary, without it DIMSE is disabled
+again) and sets the other four to `false`: `core-js-pure` (prints a banner), `protobufjs` and `yarn`
+(nothing needed), `ssh2` (only builds an optional native crypto binding, it falls back to JavaScript;
+it can't build in the slim image anyway). Older npm versions ignore the field. Not tested on an npm
+that enforces it: check that `dicom-dimse-native` still loads after a build with npm 12.
+
 ## Overrides in package.json (JSON has no comments, so they are explained here)
 
 | override | why |

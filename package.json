@@ -70,6 +70,13 @@
   ],
   "author": "Emel Alkim",
   "license": "ISC",
+  "allowScripts": {
+    "dicom-dimse-native": true,
+    "core-js-pure": false,
+    "protobufjs": false,
+    "ssh2": false,
+    "yarn": false
+  },
   "overrides": {
     "dcmjs": {
       "adm-zip": "0.6.1"
