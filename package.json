@@ -1,6 +1,6 @@
 {
   "name": "epadlite",
-  "version": "1.8",
+  "version": "1.9",
   "description": "Lightweight ePad Backend",
   "main": "server.js",
   "dependencies": {
