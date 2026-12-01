@@ -30,7 +30,7 @@
     "keycloak-backend": "^3.0.0",
     "lodash": "^4.17.20",
     "mariadb": "^3.5.5",
-    "nano": "^10.1.4",
+    "nano": "^11.0.8",
     "nock": "^13.0.5",
     "node-schedule-tz": "^1.2.1-4",
     "p-queue": "^6.6.2",

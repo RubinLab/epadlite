@@ -87,24 +87,23 @@ async function couchdb(fastify, options) {
           }
           searchDoc.indexes.aimSearch = viewsjs.searchIndexes.aimSearch;
           // insert the updated/created design document
-          await dicomDB.insert(viewDoc, '_design/instances', (insertErr) => {
-            if (insertErr) {
+          await dicomDB.insert(viewDoc, '_design/instances').then(
+            () => fastify.log.info('Design document updated successfully '),
+            (insertErr) => {
               fastify.log.error(`Error updating the design document ${insertErr.message}`);
               reject(new InternalError('Error updating couchdb design document', insertErr));
-            } else {
-              fastify.log.info('Design document updated successfully ');
-              resolve();
             }
-          });
-          await dicomDB.insert(searchDoc, '_design/search', (insertErr) => {
-            if (insertErr) {
-              fastify.log.error(`Error updating the search design document ${insertErr.message}`);
-              reject(new InternalError('Error updating search design document', insertErr));
-            } else {
+          );
+          await dicomDB.insert(searchDoc, '_design/search').then(
+            () => {
               fastify.log.info('Search design document updated successfully ');
               resolve();
+            },
+            (insertErr) => {
+              fastify.log.error(`Error updating the search design document ${insertErr.message}`);
+              reject(new InternalError('Error updating search design document', insertErr));
             }
-          });
+          );
         } catch (err) {
           fastify.log.error(`Error connecting to couchdb: ${err.message}`);
           reject(new InternalError('Error connecting to couchdb', err));

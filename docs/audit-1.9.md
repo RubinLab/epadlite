@@ -4,9 +4,11 @@
 `fix/audit1.9`; no `npm audit fix` was used. Test baseline before and after: 674 passing and the two
 known failures (see below); the 6 tests of `extractZip` were added on top.
 
-## Needs Node >= 20.19
+## Needs Node >= 20.19, Docker image is Node 24
 
-`mocha` 12 and `jsdom` 28 need it. The Docker image is `node:20-bookworm-slim`, which satisfies it.
+`mocha` 12 and `jsdom` 28 need Node 20.19. `content-disposition` 3 (`@fastify/static`) and `cookie` 2
+(`fastify`) need Node 22, and `npm install` warns (`EBADENGINE`) on Node 20. The Docker image is
+`node:24-bookworm-slim` (the LTS line, tests were run on Node 24).
 
 ## Not tested by the automated tests
 
@@ -26,7 +28,7 @@ against local smoke scripts. Please check them on a real server (Stella dev):
 - **Stats page / statistics sending**: the `host` value now includes the port again (`request.host`).
 - CouchDB indexes are suspected to go stale intermittently. If a count or a list looks empty,
   reload before blaming a change.
-- **Everything that talks to CouchDB** (`nano` 7 -> 10, see below): lists, saves and deletes of
+- **Everything that talks to CouchDB** (`nano` 7 -> 11, see below): lists, saves and deletes of
   aims, templates and files, and the aim search. The automated tests cover them against a local CouchDB.
 
 ## Behavior changes
@@ -43,14 +45,17 @@ against local smoke scripts. Please check them on a real server (Stella dev):
   upload. File permissions of the archive are no longer restored.
 - `csv-parse` 7, `mariadb` 3, `axios` 1: same calls as before, no code changes needed.
 
-## nano 10 instead of fastify-couchdb
+## nano 11 instead of fastify-couchdb
 
 `fastify-couchdb` only did `fastify.decorate('couch', nano(options))` and pinned nano 7, which depends on
-the deprecated `request` library. It is removed; `plugins/CouchDB.js` creates the nano 10 connection and
-decorates `fastify.couch` the same way, so the callers are unchanged. nano 11 would need Node 22.
+the deprecated `request` library. It is removed; `plugins/CouchDB.js` creates the nano 11 connection and
+decorates `fastify.couch` the same way, so the callers are unchanged. nano 11 has no dependencies and
+needs Node 22 (nano 10 is deprecated), which is why the image is on Node 24.
 
-- nano 9+ only returns promises, so the node-style callback call sites (`get`, `view`, `search`)
-  go through a small `nodeback` helper in `plugins/CouchDB.js`.
+- nano 11 ignores node-style callbacks (nano 10 still accepted them), so the call sites that used one
+  (`get`, `view`, `search`) go through a small `nodeback` helper in `plugins/CouchDB.js`, and the two
+  design document inserts in `checkAndCreateDb` use promises. A callback that is silently ignored makes
+  the promise never settle, so check any new nano call for it.
 - nano 9+ rejects `fetch` with an empty `keys` list (nano 7 returned no rows), which made e.g. the
   templates of a project without templates hang. The `fetchDocs` helper in `plugins/CouchDB.js`
   returns an empty result for it and is used at the call sites that can get an empty list.
