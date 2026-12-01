@@ -8,7 +8,8 @@ known failures (see below); the 6 tests of `extractZip` were added on top.
 
 `mocha` 12 and `jsdom` 28 need Node 20.19. `content-disposition` 3 (`@fastify/static`) and `cookie` 2
 (`fastify`) need Node 22, and `npm install` warns (`EBADENGINE`) on Node 20. The Docker image is
-`node:24-bookworm-slim` (the LTS line, tests were run on Node 24).
+`node:24-trixie-slim` (the LTS line, tests were run on Node 24). Debian 13 (trixie) instead of 12 (bookworm)
+is needed by the `dicom-dimse-native` 2.6 binary, see below.
 
 ## Not tested by the automated tests
 
@@ -98,6 +99,10 @@ N-API 6, installs the prebuilt binary without a workaround and also publishes `l
 `darwin-arm64` binaries. Its `findScu` stringifies the options itself, so `promisifyDIMSE` passes the
 object, not a JSON string. The result format (`code`, `container`, `status`) is the same.
 
+- **Needs Debian 13 (trixie)**: the 2.6.0/2.6.1 prebuilt linux binary needs glibc 2.38 and libstdc++
+  3.4.32 (GCC 13). On bookworm (glibc 2.36, GCC 12) loading it fails with
+  `GLIBCXX_3.4.32 not found` and DIMSE is disabled. 2.4.6 and older need only glibc 2.34 / 3.4.29 and
+  would work on bookworm. 1.3.2 needs glibc 2.14.
 - **Not tested against a real PACS/VNA**: only that the module loads on Node 24 and that `findScu`
   returns a failure result for a closed port. Check one series query on the dev server.
 - The `cmake-js` override is removed, cmake-js 8 no longer depends on axios and brings a patched `tar`.
