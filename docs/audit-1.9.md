@@ -66,7 +66,6 @@ needs Node 22 (nano 10 is deprecated), which is why the image is on Node 24.
 | --- | --- |
 | `dcmjs` -> `adm-zip` 0.6.1 | dcmjs 0.29 bundles a vulnerable adm-zip; the latest dcmjs needs Node 22 and still bundles a vulnerable one. epadlite does not use adm-zip itself. |
 | `nodemailer` ^10.4.0 | `fastify-nodemailer` 5 depends on nodemailer 6. Only `createTransport`/`sendMail` are used. |
-| `cmake-js` -> `tar` ^7.5.22, `axios` ^1.21.1 | build-time dependency of the optional `dicom-dimse-native`. |
 | `glob@7`, `eslint`, `eslint-plugin-import`, `readdir-glob` -> `minimatch` ^3.1.5 | the 3.x line of minimatch has a ReDoS fix (3.1.4+) but these parents pin an older 3.x. Used by `archiver` (runtime, only for a hardcoded glob) and eslint. |
 | `mocha` -> `glob` ^14.0.4, `minimatch` ^11.0.5 | mocha 12 pins glob 13 / minimatch 10, which are flagged; these are the patched versions `@fastify/static` already uses. Dev only. |
 
@@ -86,16 +85,19 @@ Remove an override once its parent package ships a fixed version.
   - `Export Links ... should return 500 for an invalid aimuid`: the route returns 200 since
     42a5c3a ("guard AIM reads against errors"), the test was never updated.
 
-## Local note: dicom-dimse-native
+## dicom-dimse-native 1.3.2 -> 2.6.1
 
-It is an optional dependency that can't be built without CMake. Its install script runs
-`prebuild-install -r napi`, which on new Node versions (checked on Node 24) asks for a binary with the
-wrong N-API version (`napi-v137`, not published, only `napi-v4` is). The install then falls back to
-compiling, fails, and npm drops the optional package silently, so `require('dicom-dimse-native')`
-fails with "Cannot find module" and DIMSE is disabled. The Dockerfile installs the package without
-scripts and fetches the N-API 4 binary explicitly. Prebuilt binaries exist only for linux-x64,
-linuxmusl-x64, darwin-x64 and win32-x64, so an arm64 image (e.g. built on Apple Silicon without
-`--platform linux/amd64`) still has none.
+It is an optional dependency, used only for the series-level C-FIND (`findScu`) against the PACS and
+the VNA when `DIMSE_AET` / `config.dimse` is set. Without it the code falls back to DICOMweb.
 
-On macOS with a new Node, install the prebuilt one with
-`cd node_modules/dicom-dimse-native && npx prebuild-install -r napi -t 4`.
+1.3.2 does not install on Node 24: its install script (`prebuild-install` 6, `-r napi`) asks for a
+`napi-v137` binary that is not published (only `napi-v4` is), then falls back to compiling with CMake,
+which the slim image does not have, and npm drops the optional package silently, so
+`require('dicom-dimse-native')` fails with "Cannot find module". 2.6.1 uses `prebuild-install` 7 and
+N-API 6, installs the prebuilt binary without a workaround and also publishes `linux-arm64` and
+`darwin-arm64` binaries. Its `findScu` stringifies the options itself, so `promisifyDIMSE` passes the
+object, not a JSON string. The result format (`code`, `container`, `status`) is the same.
+
+- **Not tested against a real PACS/VNA**: only that the module loads on Node 24 and that `findScu`
+  returns a failure result for a closed port. Check one series query on the dev server.
+- The `cmake-js` override is removed, cmake-js 8 no longer depends on axios and brings a patched `tar`.

@@ -870,7 +870,7 @@ async function dicomwebserver(fastify) {
         if (!dimse) reject(new Error(`DIMSE library couldn't be installed. DIMSE not supported`));
         else
           dimse.findScu(
-            JSON.stringify({
+            {
               source: {
                 aet: dimseConf.sourceAet || 'FINDSCU',
                 ip: dimseConf.sourceIp || '127.0.0.1',
@@ -923,7 +923,7 @@ async function dicomwebserver(fastify) {
                   value: '',
                 },
               ],
-            }),
+            },
             (result) => {
               resolve(result);
             }

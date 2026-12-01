@@ -55,7 +55,7 @@
     "prettier": "^2.2.1"
   },
   "optionalDependencies": {
-    "dicom-dimse-native": "^1.3.2"
+    "dicom-dimse-native": "^2.6.1"
   },
   "scripts": {
     "start": "node app.js",
@@ -75,10 +75,6 @@
       "adm-zip": "0.6.1"
     },
     "nodemailer": "^10.4.0",
-    "cmake-js": {
-      "tar": "^7.5.22",
-      "axios": "^1.21.1"
-    },
     "glob@7": {
       "minimatch": "^3.1.5"
     },
