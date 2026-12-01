@@ -77,6 +77,7 @@ that enforces it: check that `dicom-dimse-native` still loads after a build with
 | --- | --- |
 | `dcmjs` -> `adm-zip` 0.6.1 | dcmjs 0.29 bundles a vulnerable adm-zip; the latest dcmjs needs Node 22 and still bundles a vulnerable one. epadlite does not use adm-zip itself. |
 | `nodemailer` ^10.4.0 | `fastify-nodemailer` 5 depends on nodemailer 6. Only `createTransport`/`sendMail` are used. |
+| `sequelize` -> `uuid` ^11.1.1 | sequelize 6 (latest 6.x) pins uuid 8, which has an advisory with no fixed 8.x. sequelize only calls `require('uuid').v1` / `.v4`, uuid 11 still ships CommonJS. |
 | `glob@7`, `eslint`, `eslint-plugin-import`, `readdir-glob` -> `minimatch` ^3.1.5 | the 3.x line of minimatch has a ReDoS fix (3.1.4+) but these parents pin an older 3.x. Used by `archiver` (runtime, only for a hardcoded glob) and eslint. |
 | `mocha` -> `glob` ^14.0.4, `minimatch` ^11.0.5 | mocha 12 pins glob 13 / minimatch 10, which are flagged; these are the patched versions `@fastify/static` already uses. Dev only. |
 
@@ -84,8 +85,6 @@ Remove an override once its parent package ships a fixed version.
 
 ## Still reported by `npm audit`
 
-- `sequelize` -> `uuid`, no fixed release. The advisory is about uuid v3/v5/v6 called with a buffer;
-  sequelize only uses v1 and v4.
 - `dcmjs`, low.
 
 ## Tests
