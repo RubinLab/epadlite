@@ -88,6 +88,14 @@ Remove an override once its parent package ships a fixed version.
 
 ## Local note: dicom-dimse-native
 
-It is an optional dependency that can't be built without CMake. Docker (Linux x64) gets a prebuilt
-binary. On macOS with a new Node, install the prebuilt one with
+It is an optional dependency that can't be built without CMake. Its install script runs
+`prebuild-install -r napi`, which on new Node versions (checked on Node 24) asks for a binary with the
+wrong N-API version (`napi-v137`, not published, only `napi-v4` is). The install then falls back to
+compiling, fails, and npm drops the optional package silently, so `require('dicom-dimse-native')`
+fails with "Cannot find module" and DIMSE is disabled. The Dockerfile installs the package without
+scripts and fetches the N-API 4 binary explicitly. Prebuilt binaries exist only for linux-x64,
+linuxmusl-x64, darwin-x64 and win32-x64, so an arm64 image (e.g. built on Apple Silicon without
+`--platform linux/amd64`) still has none.
+
+On macOS with a new Node, install the prebuilt one with
 `cd node_modules/dicom-dimse-native && npx prebuild-install -r napi -t 4`.
