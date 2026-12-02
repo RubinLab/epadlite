@@ -1739,6 +1739,136 @@ describe('Project Tests', () => {
         });
     });
 
+    it('should have saved an audit log for setting the significant series', async () => {
+      const res = await chai
+        .request(`http://${process.env.host}:${process.env.port}`)
+        .get('/audit')
+        .query({
+          username: 'admin',
+          project: 'teststudy',
+          study: '0023.2015.09.28.3',
+          action: 'SERIES_SIGNIFICANCE_UPDATE',
+        });
+      expect(res.statusCode).to.equal(200);
+      expect(res.body.total).to.equal(1);
+      const log = res.body.items[0];
+      expect(log.username).to.equal('admin');
+      expect(log.project).to.equal('teststudy');
+      expect(log.subject).to.equal('3');
+      expect(log.oldValue).to.be.eql([]);
+      expect(log.newValue).to.have.length(1);
+      expect(log.newValue[0].seriesUID).to.equal('0023.2015.09.28.3.3590');
+      expect(log.newValue[0].significanceOrder).to.equal(1);
+      expect(log.newValue[0].displayState).to.be.eql({ wwwl: '400/40' });
+    });
+
+    it('should not add an audit log when the same significant series are saved again', async () => {
+      const put = await chai
+        .request(`http://${process.env.host}:${process.env.port}`)
+        .put('/projects/teststudy/subjects/3/studies/0023.2015.09.28.3/significantSeries')
+        .query({ username: 'admin' })
+        .send([
+          {
+            seriesUID: '0023.2015.09.28.3.3590',
+            significanceOrder: 1,
+            pageOrder: 1,
+            displayState: { wwwl: '400/40' },
+          },
+        ]);
+      expect(put.statusCode).to.equal(200);
+      const res = await chai
+        .request(`http://${process.env.host}:${process.env.port}`)
+        .get('/projects/teststudy/audit')
+        .query({ username: 'admin', study: '0023.2015.09.28.3' });
+      expect(res.statusCode).to.equal(200);
+      expect(res.body.total).to.equal(1);
+    });
+
+    it('should add an audit log when only the display state of a significant series changes', async () => {
+      const put = await chai
+        .request(`http://${process.env.host}:${process.env.port}`)
+        .put('/projects/teststudy/subjects/3/studies/0023.2015.09.28.3/significantSeries')
+        .query({ username: 'admin' })
+        .send([
+          {
+            seriesUID: '0023.2015.09.28.3.3590',
+            significanceOrder: 1,
+            pageOrder: 1,
+            displayState: { wwwl: '500/50' },
+          },
+        ]);
+      expect(put.statusCode).to.equal(200);
+      const res = await chai
+        .request(`http://${process.env.host}:${process.env.port}`)
+        .get('/projects/teststudy/audit')
+        .query({ username: 'admin', study: '0023.2015.09.28.3' });
+      expect(res.statusCode).to.equal(200);
+      expect(res.body.total).to.equal(2);
+      // newest first
+      expect(res.body.items[0].oldValue[0].displayState).to.be.eql({ wwwl: '400/40' });
+      expect(res.body.items[0].newValue[0].displayState).to.be.eql({ wwwl: '500/50' });
+    });
+
+    it('should page the audit logs', async () => {
+      const res = await chai
+        .request(`http://${process.env.host}:${process.env.port}`)
+        .get('/audit')
+        .query({ username: 'admin', study: '0023.2015.09.28.3', limit: 1, offset: 1 });
+      expect(res.statusCode).to.equal(200);
+      expect(res.body.total).to.equal(2);
+      expect(res.body.items).to.have.length(1);
+      expect(res.body.items[0].oldValue).to.be.eql([]);
+    });
+
+    it('should not let a non admin list all audit logs', async () => {
+      await chai
+        .request(`http://${process.env.host}:${process.env.port}`)
+        .post('/users')
+        .query({ username: 'admin' })
+        .send({
+          username: 'auditMember@gmail.com',
+          firstname: 'auditMember',
+          lastname: 'auditMember',
+          email: 'auditMember@gmail.com',
+        });
+      const res = await chai
+        .request(`http://${process.env.host}:${process.env.port}`)
+        .get('/audit')
+        .query({ username: 'auditMember@gmail.com' });
+      expect(res.statusCode).to.equal(403);
+      const resProject = await chai
+        .request(`http://${process.env.host}:${process.env.port}`)
+        .get('/projects/teststudy/audit')
+        .query({ username: 'auditMember@gmail.com' });
+      expect(resProject.statusCode).to.equal(403);
+      // do not leave the user behind, other tests count users
+      await chai
+        .request(`http://${process.env.host}:${process.env.port}`)
+        .delete('/users/auditMember@gmail.com')
+        .query({ username: 'admin' });
+    });
+
+    it('should restore the display state of the significant series and audit it', async () => {
+      const put = await chai
+        .request(`http://${process.env.host}:${process.env.port}`)
+        .put('/projects/teststudy/subjects/3/studies/0023.2015.09.28.3/significantSeries')
+        .query({ username: 'admin' })
+        .send([
+          {
+            seriesUID: '0023.2015.09.28.3.3590',
+            significanceOrder: 1,
+            pageOrder: 1,
+            displayState: { wwwl: '400/40' },
+          },
+        ]);
+      expect(put.statusCode).to.equal(200);
+      const res = await chai
+        .request(`http://${process.env.host}:${process.env.port}`)
+        .get('/projects/teststudy/audit')
+        .query({ username: 'admin', study: '0023.2015.09.28.3' });
+      expect(res.body.total).to.equal(3);
+    });
+
     it('project teststudy should have 2 series including DSO and one should be marked as significant by project only', (done) => {
       chai
         .request(`http://${process.env.host}:${process.env.port}`)
@@ -1839,6 +1969,18 @@ describe('Project Tests', () => {
         .catch((e) => {
           done(e);
         });
+    });
+
+    it('should have saved an audit log for clearing the significant series', async () => {
+      const res = await chai
+        .request(`http://${process.env.host}:${process.env.port}`)
+        .get('/projects/teststudy/audit')
+        .query({ username: 'admin', study: '0023.2015.09.28.3' });
+      expect(res.statusCode).to.equal(200);
+      expect(res.body.total).to.equal(4);
+      expect(res.body.items[0].action).to.equal('SERIES_SIGNIFICANCE_UPDATE');
+      expect(res.body.items[0].oldValue).to.have.length(1);
+      expect(res.body.items[0].newValue).to.be.eql([]);
     });
 
     it('project teststudy should have 2 series including DSO and none should be marked as significant by project only', (done) => {
