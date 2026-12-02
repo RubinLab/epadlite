@@ -155,6 +155,7 @@ function buildServer(opts = {}) {
     'ontology',
     'register',
     'plugin',
+    'audit',
   ];
 
   // eslint-disable-next-line no-restricted-syntax

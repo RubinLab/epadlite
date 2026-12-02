@@ -15364,30 +15364,189 @@ async function epaddb(fastify) {
       })
   );
 
+  // ---------------------------------------------------------------------------
+  // audit log
+  // ---------------------------------------------------------------------------
+  const AUDIT_ACTIONS = {
+    SERIES_SIGNIFICANCE_UPDATE: 'SERIES_SIGNIFICANCE_UPDATE',
+    SERIES_SIGNIFICANCE_CLEAR: 'SERIES_SIGNIFICANCE_CLEAR',
+  };
+
+  // normalizes a significant series list so that old (db) and new (request) snapshots are comparable
+  const normalizeSignificantSeries = (list) =>
+    _.sortBy(
+      (list || [])
+        .filter((s) => s.significanceOrder !== 0)
+        .map((s) => ({
+          seriesUID: s.seriesUID,
+          significanceOrder: s.significanceOrder,
+          pageOrder: s.pageOrder === null ? undefined : s.pageOrder,
+          displayState: s.displayState === null ? undefined : s.displayState,
+        })),
+      ['pageOrder', 'significanceOrder', 'seriesUID']
+    );
+
+  // writes one audit row. never throws: an audit failure must not fail the request that is audited
+  fastify.decorate(
+    'saveAuditLog',
+    async ({
+      action,
+      entityType,
+      request,
+      project,
+      subject,
+      study,
+      series,
+      oldValue,
+      newValue,
+    }) => {
+      try {
+        await models.audit_log.create({
+          action,
+          entity_type: entityType,
+          projectuid: project || null,
+          subjectuid: subject || null,
+          studyuid: study || null,
+          series_uid: series || null,
+          username: request && request.epadAuth ? request.epadAuth.username : null,
+          old_value: oldValue === undefined ? null : oldValue,
+          new_value: newValue === undefined ? null : newValue,
+          createdtime: Date.now(),
+        });
+      } catch (err) {
+        fastify.log.warn(`Could not save audit log for ${action}. Error: ${err.message}`);
+      }
+    }
+  );
+
+  // current significant series of a study as a normalized list, empty if there is none
+  fastify.decorate('getSignificantSeriesSnapshot', async (project, subject, study) => {
+    try {
+      return normalizeSignificantSeries(
+        await fastify.getSignificantSeriesInternal(project, subject, study, true)
+      );
+    } catch (err) {
+      fastify.log.warn(
+        `Could not get significant series snapshot for audit, study ${study}. Error: ${err.message}`
+      );
+      return [];
+    }
+  });
+
+  fastify.decorate('auditSignificantSeriesUpdate', async (request, oldSnapshot, newList) => {
+    const newSnapshot = normalizeSignificantSeries(newList);
+    // nothing changed, do not clutter the log with repeated saves
+    if (_.isEqual(JSON.parse(JSON.stringify(oldSnapshot)), JSON.parse(JSON.stringify(newSnapshot))))
+      return;
+    await fastify.saveAuditLog({
+      action: AUDIT_ACTIONS.SERIES_SIGNIFICANCE_UPDATE,
+      entityType: 'significant_series',
+      request,
+      project: request.params.project,
+      subject: request.params.subject,
+      study: request.params.study,
+      oldValue: oldSnapshot,
+      newValue: newSnapshot,
+    });
+  });
+
+  // GET /audit (admin) and GET /projects/:project/audit (admin or project owner)
+  fastify.decorate('getAuditLogs', async (request, reply) => {
+    try {
+      const { project } = request.params;
+      const isAdmin = request.epadAuth && request.epadAuth.admin === true;
+      if (project) {
+        if (!(isAdmin || fastify.isOwnerOfProject(request, project)))
+          return reply.send(
+            new UnauthorizedError('User has no right to list the audit logs of this project')
+          );
+      } else if (!isAdmin) {
+        return reply.send(new UnauthorizedError('Only admins can list all audit logs'));
+      }
+
+      const q = request.query || {};
+      const where = {};
+      if (project || q.project) where.projectuid = project || q.project;
+      if (q.subject) where.subjectuid = q.subject;
+      if (q.study) where.studyuid = q.study;
+      if (q.series) where.series_uid = q.series;
+      if (q.username) where.username = q.username;
+      if (q.action) where.action = q.action;
+      if (q.from || q.to) {
+        where.createdtime = {};
+        if (q.from) {
+          const from = new Date(q.from);
+          if (Number.isNaN(from.getTime()))
+            return reply.send(new BadRequestError('Listing audit logs', new Error('Invalid from')));
+          where.createdtime[Op.gte] = from;
+        }
+        if (q.to) {
+          const to = new Date(q.to);
+          if (Number.isNaN(to.getTime()))
+            return reply.send(new BadRequestError('Listing audit logs', new Error('Invalid to')));
+          where.createdtime[Op.lte] = to;
+        }
+      }
+
+      const limit = Math.min(Math.max(parseInt(q.limit, 10) || 50, 1), 500);
+      const offset = Math.max(parseInt(q.offset, 10) || 0, 0);
+      const { count, rows } = await models.audit_log.findAndCountAll({
+        where,
+        order: [
+          ['createdtime', 'DESC'],
+          ['id', 'DESC'],
+        ],
+        limit,
+        offset,
+        raw: true,
+      });
+      return reply.code(200).send({
+        total: count,
+        limit,
+        offset,
+        items: rows.map((r) => ({
+          id: r.id,
+          action: r.action,
+          entityType: r.entity_type,
+          project: r.projectuid,
+          subject: r.subjectuid,
+          study: r.studyuid,
+          series: r.series_uid,
+          username: r.username,
+          oldValue: r.old_value,
+          newValue: r.new_value,
+          createdTime: r.createdtime,
+        })),
+      });
+    } catch (err) {
+      return reply.send(new InternalError('Listing audit logs', err));
+    }
+  });
+
   fastify.decorate('setSignificantSeries', (request, reply) => {
     // set significance of series
     // body should be an array of objects which has seriesUID and significanceOrder atributes
     // ex. [{seriesUID: '1.2.3.45643634567.5656.787', significanceOrder:1}, {seriesUID: '1.2.3.45643634567.3555.787', significanceOrder:2}]
-    if (!Array.isArray(request.body))
+    if (!Array.isArray(request.body)) {
       reply.send(
         new BadRequestError(
           'Assigning significance to the series',
           new Error('Request body should be an array')
         )
       );
-    else {
-      const validData = request.body.filter(
-        (series) => series.seriesUID && series.significanceOrder !== undefined
+      return;
+    }
+    const validData = request.body.filter(
+      (series) => series.seriesUID && series.significanceOrder !== undefined
+    );
+    if (validData.length !== request.body.length) {
+      reply.send(
+        new BadRequestError(
+          'Assigning significance to the series',
+          new Error('Each item should have seriesUID and significanceOrder')
+        )
       );
-      if (validData.length !== request.body.length) {
-        reply.send(
-          new BadRequestError(
-            'Assigning significance to the series',
-            new Error('Each item should have seriesUID and significanceOrder')
-          )
-        );
-        return;
-      }
+      return;
     }
 
     const promises = [];
@@ -15410,7 +15569,7 @@ async function epaddb(fastify) {
       })
     );
 
-    Promise.all(promises).then((result) => {
+    Promise.all(promises).then(async (result) => {
       const ids = [];
       let missingData = false;
       // result[i] can be null when subject is not created before, just tests
@@ -15506,6 +15665,12 @@ async function epaddb(fastify) {
         }
 
         // reset the existing significant series to start from scratch and avoif multiple series with same significance order
+        // snapshot the existing ones first for the audit log, they are gone after the clear
+        const oldSnapshot = await fastify.getSignificantSeriesSnapshot(
+          request.params.project,
+          request.params.subject,
+          request.params.study
+        );
         fastify
           .clearSignificanceInternal(ids[0], ids[1], ids[2])
           .then(() => {
@@ -15533,13 +15698,19 @@ async function epaddb(fastify) {
               );
             });
 
-            Promise.all(seriesPromises).then(() => {
+            Promise.all(seriesPromises).then(async () => {
+              // do not audit the series that could not be saved
+              await fastify.auditSignificantSeriesUpdate(
+                request,
+                oldSnapshot,
+                seriesList.filter((series) => !errors.includes(series.seriesUID))
+              );
               if (errors.length === 0) {
                 reply.code(200).send(seriesList);
               } else
                 reply
                   .code(200)
-                  .send(`Significance orders couldn't be updated for ${' '.join(errors)}`);
+                  .send(`Significance orders couldn't be updated for ${errors.join(' ')}`);
             });
           })
           .catch((err) => {
@@ -15571,7 +15742,7 @@ async function epaddb(fastify) {
     );
 
     Promise.all(promises)
-      .then((result) => {
+      .then(async (result) => {
         const ids = [];
         let missingData = false;
         for (let i = 0; i < result.length; i += 1)
@@ -15580,9 +15751,27 @@ async function epaddb(fastify) {
         if (missingData || ids.length !== result.length) {
           reply.send(new InternalError('Deleting significant series', new Error('Missing data')));
         } else {
+          const oldSnapshot = await fastify.getSignificantSeriesSnapshot(
+            request.params.project,
+            request.params.subject,
+            request.params.study
+          );
           fastify
             .clearSignificanceInternal(ids[0], ids[1], ids[2])
-            .then(() => reply.code(200).send('Significant series deleted successfully'))
+            .then(async () => {
+              if (oldSnapshot.length > 0)
+                await fastify.saveAuditLog({
+                  action: AUDIT_ACTIONS.SERIES_SIGNIFICANCE_CLEAR,
+                  entityType: 'significant_series',
+                  request,
+                  project: request.params.project,
+                  subject: request.params.subject,
+                  study: request.params.study,
+                  oldValue: oldSnapshot,
+                  newValue: [],
+                });
+              reply.code(200).send('Significant series deleted successfully');
+            })
             .catch((err) => {
               reply.send(new InternalError(`Couldn't delete significant series`, err));
             });
